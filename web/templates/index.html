@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Наше Радио</title>
+    <style>
+        :root {
+            --bg: #0f1020;
+            --card: #1a1b34;
+            --accent: #6c5ce7;
+            --text: #e8e8f0;
+            --muted: #9a9ab5;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: radial-gradient(circle at top, #23244a, var(--bg));
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .card {
+            background: var(--card);
+            border-radius: 20px;
+            padding: 40px;
+            width: 100%;
+            max-width: 440px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+            text-align: center;
+        }
+        h1 { font-size: 28px; margin-bottom: 6px; }
+        .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 28px; }
+        .status {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: var(--muted);
+            margin-bottom: 20px;
+        }
+        .dot {
+            width: 10px; height: 10px; border-radius: 50%;
+            background: #555; transition: background 0.3s;
+        }
+        .dot.online { background: #2ecc71; box-shadow: 0 0 8px #2ecc71; }
+        .dot.offline { background: #e74c3c; }
+        .play-btn {
+            width: 90px; height: 90px; border-radius: 50%;
+            border: none; cursor: pointer;
+            background: var(--accent);
+            color: white; font-size: 34px;
+            display: flex; align-items: center; justify-content: center;
+            margin: 0 auto 24px;
+            transition: transform 0.15s, box-shadow 0.2s;
+            box-shadow: 0 8px 24px rgba(108,92,231,0.5);
+        }
+        .play-btn:hover { transform: scale(1.05); }
+        .play-btn:active { transform: scale(0.97); }
+        .now-playing {
+            font-size: 15px;
+            min-height: 22px;
+            margin-bottom: 6px;
+            font-weight: 600;
+        }
+        .listeners { font-size: 13px; color: var(--muted); margin-bottom: 20px; }
+        .volume {
+            display: flex; align-items: center; gap: 10px;
+            justify-content: center;
+        }
+        .volume input { width: 160px; accent-color: var(--accent); }
+        footer { margin-top: 26px; font-size: 12px; color: var(--muted); }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <h1>Наше Радио</h1>
+        <p class="subtitle">Музыка · Реклама · Новости</p>
+
+        <div class="status">
+            <span class="dot" id="status-dot"></span>
+            <span id="status-text">Проверяем эфир…</span>
+        </div>
+
+        <button class="play-btn" id="play-btn" aria-label="Play">▶</button>
+
+        <div class="now-playing" id="now-playing">—</div>
+        <div class="listeners" id="listeners"></div>
+
+        <div class="volume">
+            <span>🔈</span>
+            <input type="range" id="volume" min="0" max="1" step="0.01" value="0.8">
+            <span>🔊</span>
+        </div>
+
+        <footer>Прототип · Icecast + Liquidsoap</footer>
+    </div>
+
+    <!-- Поток Icecast. Хост берём тот же, что открыл пользователь. -->
+    <audio id="audio" preload="none">
+        <source id="audio-src" type="audio/mpeg">
+    </audio>
+
+    <script>
+        const streamPath = "{{ stream_path }}";
+        const streamPort = "{{ stream_port }}";
+
+        const audio = document.getElementById("audio");
+        const audioSrc = document.getElementById("audio-src");
+        const playBtn = document.getElementById("play-btn");
+        const volume = document.getElementById("volume");
+        const statusDot = document.getElementById("status-dot");
+        const statusText = document.getElementById("status-text");
+        const nowPlaying = document.getElementById("now-playing");
+        const listeners = document.getElementById("listeners");
+
+        // Собираем URL потока: тот же хост, что в адресной строке, порт Icecast.
+        const streamUrl = `${location.protocol}//${location.hostname}:${streamPort}${streamPath}`;
+        audioSrc.src = streamUrl;
+        audio.load();
+        audio.volume = parseFloat(volume.value);
+
+        let playing = false;
+
+        playBtn.addEventListener("click", async () => {
+            if (!playing) {
+                try {
+                    // Пересобираем src на случай, если поток обрывался.
+                    audio.src = streamUrl;
+                    await audio.play();
+                    playing = true;
+                    playBtn.textContent = "⏸";
+                } catch (e) {
+                    statusText.textContent = "Не удалось запустить поток";
+                }
+            } else {
+                audio.pause();
+                playing = false;
+                playBtn.textContent = "▶";
+            }
+        });
+
+        volume.addEventListener("input", () => {
+            audio.volume = parseFloat(volume.value);
+        });
+
+        async function updateStatus() {
+            try {
+                const r = await fetch("/api/nowplaying");
+                const data = await r.json();
+                if (data.online) {
+                    statusDot.className = "dot online";
+                    statusText.textContent = "В эфире";
+                    nowPlaying.textContent = data.title || "Идёт вещание";
+                    listeners.textContent =
+                        `Слушателей: ${data.listeners ?? 0}`;
+                } else {
+                    statusDot.className = "dot offline";
+                    statusText.textContent = "Эфир недоступен";
+                    nowPlaying.textContent = "—";
+                    listeners.textContent = "";
+                }
+            } catch (e) {
+                statusDot.className = "dot offline";
+                statusText.textContent = "Нет связи с сервером";
+            }
+        }
+
+        updateStatus();
+        setInterval(updateStatus, 10000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+services:
+  # Icecast — раздаёт аудиопоток слушателям
+  icecast:
+    image: libretime/icecast:2.4.4
+    container_name: radio_icecast
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./icecast/icecast.xml:/etc/icecast2/icecast.xml:ro
+
+  # Liquidsoap — формирует эфир и отдаёт его в Icecast как источник
+  liquidsoap:
+    image: savonet/liquidsoap:v2.2.5
+    container_name: radio_liquidsoap
+    restart: unless-stopped
+    depends_on:
+      - icecast
+    volumes:
+      - ./liquidsoap/radio.liq:/radio.liq:ro
+      - ./media:/media
+    command: ["liquidsoap", "/radio.liq"]
+
+  # Web — сайт с плеером
+  web:
+    build: ./web
+    container_name: radio_web
+    restart: unless-stopped
+    depends_on:
+      - icecast
+    ports:
+      - "8080:8080"
+    environment:
+      ICECAST_INTERNAL: "http://icecast:8000"
+      STREAM_PUBLIC_PATH: "/radio"
+      STREAM_PUBLIC_PORT: "8000"
